@@ -1,0 +1,35 @@
+name: Project Iteration Rollover
+
+on:
+  schedule:
+    # Run daily at 00:15 UTC; the script is idempotent and only moves unfinished
+    # items that are still assigned to a completed iteration.
+    - cron: "15 0 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview items to move without modifying the project"
+        type: boolean
+        default: false
+
+concurrency:
+  group: project-iteration-rollover
+  cancel-in-progress: false
+
+jobs:
+  rollover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Roll over unfinished items to current iteration
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_ROLLOVER_TOKEN }}
+          PROJECT_OWNER: applearrow
+          PROJECT_NUMBER: "1"
+          ITERATION_FIELD_NAME: Iteration
+          STATUS_FIELD_NAME: Status
+          DONE_STATUSES: Done
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: python3 .github/scripts/rollover_iteration.py
