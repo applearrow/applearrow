@@ -19,9 +19,13 @@ query($owner: String!, $number: Int!) {
     projectV2(number: $number) {
       id
       title
+      public
       fields(first: 50) {
         nodes {
           __typename
+          ... on ProjectV2FieldCommon {
+            name
+          }
           ... on ProjectV2IterationField {
             id
             name
@@ -58,6 +62,7 @@ query($projectId: ID!, $cursor: String, $iterationFieldName: String!, $statusFie
         }
         nodes {
           id
+          type
           isArchived
           content {
             __typename
@@ -65,11 +70,17 @@ query($projectId: ID!, $cursor: String, $iterationFieldName: String!, $statusFie
               title
               number
               url
+              repository {
+                isPrivate
+              }
             }
             ... on PullRequest {
               title
               number
               url
+              repository {
+                isPrivate
+              }
             }
             ... on DraftIssue {
               title
@@ -253,6 +264,7 @@ def main() -> int:
         if s.strip()
     }
     dry_run = parse_bool(os.environ.get("DRY_RUN"), default=False)
+    show_private_titles = parse_bool(os.environ.get("SHOW_PRIVATE_TITLES"), default=False)
     today = dt.datetime.now(dt.timezone.utc).date()
 
     data = graphql(token, PROJECT_QUERY, {"owner": owner, "number": project_number})
@@ -260,6 +272,14 @@ def main() -> int:
     if not project:
         print(f"Error: Project #{project_number} for user '{owner}' not found.", file=sys.stderr)
         return 1
+
+    project_is_public = bool(project.get("public"))
+    field_summaries = [
+        f"{f.get('name') or '(unnamed)'} ({f.get('__typename') or 'unknown'})"
+        for f in project["fields"]["nodes"]
+        if f
+    ]
+    print("Project fields: " + (", ".join(field_summaries) or "(none)"))
 
     iteration_field = next(
         (
@@ -306,6 +326,7 @@ def main() -> int:
     candidates: list[dict[str, str]] = []
     archived_count = 0
     active_count = 0
+    item_types: dict[str, int] = {}
     breakdown: dict[tuple[str, str], int] = {}
 
     for item in items:
@@ -313,6 +334,9 @@ def main() -> int:
             archived_count += 1
             continue
         active_count += 1
+
+        item_type = item.get("type") or "UNKNOWN"
+        item_types[item_type] = item_types.get(item_type, 0) + 1
 
         raw_iteration = item.get("iterationValue") or {}
         iteration_value = (
@@ -344,7 +368,13 @@ def main() -> int:
             continue
 
         content = item.get("content") or {}
-        title = content.get("title") or "(untitled)"
+        is_private_repo = bool((content.get("repository") or {}).get("isPrivate"))
+        if not show_private_titles and (not project_is_public or is_private_repo):
+            title = "(private item)"
+            url = ""
+        else:
+            title = content.get("title") or "(untitled)"
+            url = content.get("url") or ""
         from_iteration = (
             item_iteration_title
             or (completed_by_id.get(item_iteration_id or "") or {}).get("title")
@@ -355,13 +385,25 @@ def main() -> int:
             {
                 "id": item["id"],
                 "title": title,
-                "url": content.get("url") or "",
+                "url": url,
                 "status": status_label,
                 "from_iteration": from_iteration,
             }
         )
 
     print(f"Scanned {len(items)} item(s) ({active_count} active, {archived_count} archived).")
+    if item_types:
+        print(
+            "Active item types: "
+            + ", ".join(f"{t}={count}" for t, count in sorted(item_types.items()))
+        )
+    redacted_count = item_types.get("REDACTED", 0)
+    if redacted_count > 0:
+        print(
+            f"::warning::Found {redacted_count} REDACTED item(s). "
+            "GH_TOKEN likely lacks read access to their private repository, "
+            "causing GitHub to hide their Iteration/Status fields."
+        )
     if breakdown:
         print("Active items by (iteration, status):")
         for (it_label, st_label), count in sorted(breakdown.items()):
