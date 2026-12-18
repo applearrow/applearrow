@@ -48,7 +48,7 @@ query($owner: String!, $number: Int!) {
 """
 
 ITEMS_QUERY = """
-query($projectId: ID!, $cursor: String) {
+query($projectId: ID!, $cursor: String, $iterationFieldName: String!, $statusFieldName: String!) {
   node(id: $projectId) {
     ... on ProjectV2 {
       items(first: 100, after: $cursor) {
@@ -75,26 +75,19 @@ query($projectId: ID!, $cursor: String) {
               title
             }
           }
-          fieldValues(first: 20) {
-            nodes {
-              __typename
-              ... on ProjectV2ItemFieldSingleSelectValue {
-                name
-                field {
-                  ... on ProjectV2FieldCommon {
-                    name
-                  }
-                }
-              }
-              ... on ProjectV2ItemFieldIterationValue {
-                iterationId
-                title
-                field {
-                  ... on ProjectV2FieldCommon {
-                    name
-                  }
-                }
-              }
+          iterationValue: fieldValueByName(name: $iterationFieldName) {
+            __typename
+            ... on ProjectV2ItemFieldIterationValue {
+              iterationId
+              title
+              startDate
+              duration
+            }
+          }
+          statusValue: fieldValueByName(name: $statusFieldName) {
+            __typename
+            ... on ProjectV2ItemFieldSingleSelectValue {
+              name
             }
           }
         }
@@ -173,11 +166,60 @@ def find_iterations(
     return current, completed
 
 
-def fetch_all_items(token: str, project_id: str) -> list[dict[str, Any]]:
+def format_iteration(it: dict[str, Any]) -> str:
+    """Format an iteration summary for diagnostic logs."""
+    return f"{it.get('title')} ({it.get('startDate')}, {it.get('duration')}d, id={it.get('id')})"
+
+
+def is_past_iteration(
+    iteration_value: dict[str, Any],
+    current_it: dict[str, Any],
+    completed_by_id: dict[str, dict[str, Any]],
+    today: dt.date,
+) -> bool:
+    """Return True if the item's iteration precedes the current iteration or has ended."""
+    item_iteration_id = iteration_value.get("iterationId")
+    if not item_iteration_id or item_iteration_id == current_it["id"]:
+        return False
+    if item_iteration_id in completed_by_id:
+        return True
+
+    start_date_str = iteration_value.get("startDate")
+    if not start_date_str:
+        return False
+
+    item_start = dt.date.fromisoformat(start_date_str)
+    current_start = dt.date.fromisoformat(current_it["startDate"])
+    if item_start < current_start:
+        return True
+
+    if iteration_value.get("duration") is not None:
+        item_end = item_start + dt.timedelta(days=int(iteration_value["duration"]))
+        if item_end <= today:
+            return True
+
+    return False
+
+
+def fetch_all_items(
+    token: str,
+    project_id: str,
+    iteration_field_name: str,
+    status_field_name: str,
+) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     cursor: str | None = None
     while True:
-        data = graphql(token, ITEMS_QUERY, {"projectId": project_id, "cursor": cursor})
+        data = graphql(
+            token,
+            ITEMS_QUERY,
+            {
+                "projectId": project_id,
+                "cursor": cursor,
+                "iterationFieldName": iteration_field_name,
+                "statusFieldName": status_field_name,
+            },
+        )
         conn = data["node"]["items"]
         items.extend(conn["nodes"])
         page_info = conn["pageInfo"]
@@ -235,15 +277,21 @@ def main() -> int:
         )
         return 1
 
-    current_it, completed_by_id = find_iterations(iteration_field["configuration"], today)
+    config = iteration_field["configuration"]
+    current_it, completed_by_id = find_iterations(config, today)
+    print(
+        "Config iterations: "
+        + (", ".join(format_iteration(it) for it in config.get("iterations", [])) or "(none)")
+    )
+    print(
+        "Config completedIterations: "
+        + (
+            ", ".join(format_iteration(it) for it in config.get("completedIterations", []))
+            or "(none)"
+        )
+    )
     if not current_it:
         msg = f"No active iteration found for {today.isoformat()} in '{project['title']}'. Nothing to do."
-        print(msg)
-        write_summary([f"### Iteration Rollover ({project['title']})", msg])
-        return 0
-
-    if not completed_by_id:
-        msg = f"No completed iterations found in '{project['title']}'. Nothing to do."
         print(msg)
         write_summary([f"### Iteration Rollover ({project['title']})", msg])
         return 0
@@ -254,27 +302,42 @@ def main() -> int:
         f"Dry run: {dry_run}"
     )
 
-    items = fetch_all_items(token, project["id"])
+    items = fetch_all_items(token, project["id"], iteration_field_name, status_field_name)
     candidates: list[dict[str, str]] = []
+    archived_count = 0
+    active_count = 0
+    breakdown: dict[tuple[str, str], int] = {}
 
     for item in items:
         if item.get("isArchived"):
+            archived_count += 1
             continue
+        active_count += 1
 
-        item_iteration_id: str | None = None
-        item_iteration_title: str | None = None
-        item_status: str | None = None
+        raw_iteration = item.get("iterationValue") or {}
+        iteration_value = (
+            raw_iteration
+            if raw_iteration.get("__typename") == "ProjectV2ItemFieldIterationValue"
+            else {}
+        )
+        raw_status = item.get("statusValue") or {}
+        status_value = (
+            raw_status
+            if raw_status.get("__typename") == "ProjectV2ItemFieldSingleSelectValue"
+            else {}
+        )
 
-        for fv in item.get("fieldValues", {}).get("nodes", []):
-            typename = fv.get("__typename")
-            field_name = (fv.get("field") or {}).get("name")
-            if typename == "ProjectV2ItemFieldIterationValue" and field_name == iteration_field_name:
-                item_iteration_id = fv.get("iterationId")
-                item_iteration_title = fv.get("title")
-            elif typename == "ProjectV2ItemFieldSingleSelectValue" and field_name == status_field_name:
-                item_status = fv.get("name")
+        item_iteration_id: str | None = iteration_value.get("iterationId")
+        item_iteration_title: str | None = iteration_value.get("title")
+        item_status: str | None = status_value.get("name")
 
-        if not item_iteration_id or item_iteration_id not in completed_by_id:
+        iteration_label = item_iteration_title or item_iteration_id or "(none)"
+        status_label = item_status or "(no status)"
+        breakdown[(iteration_label, status_label)] = (
+            breakdown.get((iteration_label, status_label), 0) + 1
+        )
+
+        if not is_past_iteration(iteration_value, current_it, completed_by_id, today):
             continue
 
         if item_status and item_status.strip().lower() in done_statuses:
@@ -282,15 +345,27 @@ def main() -> int:
 
         content = item.get("content") or {}
         title = content.get("title") or "(untitled)"
+        from_iteration = (
+            item_iteration_title
+            or (completed_by_id.get(item_iteration_id or "") or {}).get("title")
+            or item_iteration_id
+            or "(unknown)"
+        )
         candidates.append(
             {
                 "id": item["id"],
                 "title": title,
                 "url": content.get("url") or "",
-                "status": item_status or "(no status)",
-                "from_iteration": item_iteration_title or completed_by_id[item_iteration_id]["title"],
+                "status": status_label,
+                "from_iteration": from_iteration,
             }
         )
+
+    print(f"Scanned {len(items)} item(s) ({active_count} active, {archived_count} archived).")
+    if breakdown:
+        print("Active items by (iteration, status):")
+        for (it_label, st_label), count in sorted(breakdown.items()):
+            print(f"  - ({it_label}, {st_label}): {count}")
 
     if not candidates:
         msg = f"No unfinished items found in completed iterations. Everything is up to date."
