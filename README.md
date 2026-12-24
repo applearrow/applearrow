@@ -11,7 +11,7 @@ Most of my code is private these days, so here's what's behind the door:
 | ⏱️ **Tasks** | One dashboard for launchd, cron and systemd jobs | Python |
 | 🧩 **Skills Inspector** | Shows which skills each coding agent has installed | Python |
 | 📄 **PDF Toolbox** | Split, merge and compress PDFs without uploading them anywhere | Python, Docker |
-| 🌹 **Sant Jordi** | The legend as an interactive storybook, in Catalan and Spanish | Java, Android |
+| 🌹 **Sant Jordi the legend** |  An interactive storybook, in Catalan and Spanish | Java, Android |
 
 **Holding it together:** Cloudflare (Pages, Tunnel, Access), OpenTofu, Docker, `just`
 
