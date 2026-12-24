@@ -1,18 +1,18 @@
-# Hi, I'm applearrow 👋
+# Hi, I'm Pablo 👋
 
-I build software across Android and cloud tooling. My public projects range from Kotlin app samples to Python utilities and experiments with APIs, automation, and observability.
+I run a small personal cloud from home: self-hosted apps, local LLMs and scheduled jobs, built with a lot of help from coding agents.
 
-## Areas I work with
+Most of my code is private these days, so here's what's behind the door:
 
-- **Android:** Kotlin, coroutines, navigation, and UI examples
-- **Cloud and APIs:** Python utilities, Azure Communication Services, and API tooling
-- **Infrastructure and observability:** Docker Compose, OpenSearch, OpenTelemetry, and GitHub Actions
+| | What it does | Built with |
+|---|---|---|
+| 📰 **News** | AI-curated daily briefings, tailored per profile | Python, LLMs |
+| 💬 **Local Chat** | Private chat on models running on my own Mac | MLX, Open WebUI |
+| ⏱️ **Tasks** | One dashboard for launchd, cron and systemd jobs | Python |
+| 🧩 **Skills Inspector** | Shows which skills each coding agent has installed | Python |
+| 📄 **PDF Toolbox** | Split, merge and compress PDFs without uploading them anywhere | Python, Docker |
+| 🌹 **Sant Jordi** | The legend as an interactive storybook, in Catalan and Spanish | Java, Android |
 
-## Selected projects
+**Holding it together:** Cloudflare (Pages, Tunnel, Access), OpenTofu, Docker, `just`
 
-- [Azure Communication Services admin](https://github.com/applearrow/azure-comm-service-admin) — Python scripts for creating users and retrieving access tokens.
-- [CoroutineTest](https://github.com/applearrow/CoroutineTest) — examples of unit testing Kotlin coroutines.
-- [Android Navigation](https://github.com/applearrow/android-navigation) — an Android Navigation codelab.
-- [Form Recognizer](https://github.com/applearrow/form-recognizer) — a small project for testing form recognition performance.
-
-Most of my repositories are practical examples, experiments, and learning projects. Browse the [repositories](https://github.com/applearrow?tab=repositories) for more.
+📍 Barcelona · 🌐 [applearrow.dev](https://applearrow.dev)
